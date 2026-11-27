@@ -872,13 +872,11 @@ function stripDeepseekSpecialTokens(text: string): string {
 	return normalized;
 }
 
-// Outbound counterpart: the DeepSeek encoder parses `<｜…｜>` in message text as special
-// tokens, and V4.1's rejects its image placeholder outright, so a tool result quoting the
-// chat template fails every later request. A zero-width space breaks each token without
-// changing the visible text. Covers the fullwidth-pipe `<｜…｜>` tokens and the bare
-// `｜DSML｜` tool-call token; ASCII spellings (`<|EOT|>`, `<think>`) are common in ordinary
-// text and stay untouched.
-const DEEPSEEK_RESERVED_TOKEN_START_REGEX = /<(?=｜[A-Za-z0-9_.｜▁]{1,64}｜>)/g;
+// Break quoted template tokens on the wire, without changing their visible spelling.
+// V4's tokenizer reserves four fullwidth closing tags and ASCII multimodal spans 0021–0435.
+// Other ASCII tags such as <|im_start|> are ordinary text here.
+const DEEPSEEK_RESERVED_TOKEN_START_REGEX = /<(?=｜(?:[A-Za-z0-9_.｜▁]{1,64}|\/(?:box|point|polygon|ref))｜>)/g;
+const DEEPSEEK_MM_SPAN_REGEX = /<\|place_holder_mm_span_(\d{4})\|>/g;
 const DEEPSEEK_DSML_TOKEN = "｜DSML｜";
 const DEEPSEEK_DSML_TOKEN_NEUTRALIZED = "｜\u200bDSML｜";
 // Reasoning can replay under the configured field or a signature-derived one.
@@ -889,6 +887,11 @@ const DEEPSEEK_REASONING_FIELDS: readonly OpenAICompletionsReasoningField[] = [
 ];
 
 function neutralizeDeepseekSpecialTokens(text: string): string {
+	if (text.includes("<|place_holder_mm_span_")) {
+		text = text.replace(DEEPSEEK_MM_SPAN_REGEX, (token, digits: string) =>
+			digits >= "0021" && digits <= "0435" ? `<\u200b${token.slice(1)}` : token,
+		);
+	}
 	if (!text.includes("｜")) return text;
 	return text
 		.replace(DEEPSEEK_RESERVED_TOKEN_START_REGEX, "<\u200b")

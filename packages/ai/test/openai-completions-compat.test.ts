@@ -3645,8 +3645,29 @@ describe("DeepSeek special tokens in outgoing text", () => {
 		expect(wire).not.toContain("｜DSML｜");
 		expect(wire).toContain(`plan ${NEUTRALIZED_MARKER}`);
 		expect(wire).toContain(`quote ${NEUTRALIZED_MARKER}`);
-		// ASCII-pipe spellings are left alone: they are common in ordinary text.
+		// Unrelated ASCII-pipe tags are ordinary text.
 		expect(wire).toContain("<|im_start|>");
+	});
+
+	it.each([
+		[
+			"<|place_holder_mm_span_0020|> <|place_holder_mm_span_0021|> <|place_holder_mm_span_0435|> <|place_holder_mm_span_0436|> <|im_start|>",
+			"<|place_holder_mm_span_0020|> <\u200b|place_holder_mm_span_0021|> <\u200b|place_holder_mm_span_0435|> <|place_holder_mm_span_0436|> <|im_start|>",
+		],
+		[
+			"<｜/box｜> <｜/point｜> <｜/polygon｜> <｜/ref｜> <｜/example｜>",
+			"<\u200b｜/box｜> <\u200b｜/point｜> <\u200b｜/polygon｜> <\u200b｜/ref｜> <｜/example｜>",
+		],
+	])("breaks only reserved DeepSeek multimodal markers in %s", (content, expected) => {
+		const model = buildModel({
+			...gpt4oMiniSpec,
+			provider: "deepseek",
+			id: "deepseek-v4.1-flash",
+			api: "openai-completions",
+			baseUrl: "https://api.deepseek.com",
+		});
+		const [user] = convertMessages(model, { messages: [{ role: "user", content, timestamp: 0 }] }, model.compat);
+		expect(user.content).toBe(expected);
 	});
 
 	it("leaves the marker intact for non-DeepSeek models", () => {
